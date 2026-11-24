@@ -13958,7 +13958,7 @@ function _a_auditCountsForDiscipline(row) {
         row?.tolerance_minutes ??
         row?.tolerancia_minutos ??
         row?.late_tolerance_minutes ??
-        10
+        0
       );
 
     const justificationStatus =
@@ -23489,7 +23489,7 @@ function _dd4_isActionableLate(r = {}) {
     r.tolerance_minutes ??
     r.tolerancia_minutos ??
     r.late_tolerance_minutes ??
-    10
+    0
   );
 
   const explicitWithinTolerance = _dd4_boolValue(
