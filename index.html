@@ -3961,7 +3961,23 @@ const IMPULSE_MOBILE_ALLOWED_EMPLOYEE_IDS = new Set([
 ]);
 
 function _impulseIsMobileViewport() {
-  return !!window.matchMedia?.('(max-width:820px)')?.matches;
+  // Regla actual: pantalla angosta.
+  if (window.matchMedia?.('(max-width:820px)')?.matches) return true;
+
+  // El navegador dice que es celular o tablet.
+  const ua = navigator.userAgent || '';
+  if (navigator.userAgentData?.mobile) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+
+  // iPad moderno se presenta como Mac: se detecta por pantalla táctil.
+  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return true;
+
+  // Pantalla táctil sin mouse: celular en "Versión de escritorio".
+  const coarse = window.matchMedia?.('(pointer:coarse)')?.matches;
+  const anyFine = window.matchMedia?.('(any-pointer:fine)')?.matches;
+  if (coarse && !anyFine) return true;
+
+  return false;
 }
 
 function _impulseMobileAccessAllowed(employeeId) {
