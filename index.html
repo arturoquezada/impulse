@@ -40105,7 +40105,7 @@ const miPanelVacaciones = `
     </tr>`;
   }).join('');
 
-  let agRows = _v_AGENTES.filter(a=>a.system_role==='agent').map(a => {
+  let agRows = _v_AGENTES.map(a => {
     const bal = _v_getBalance(a.id, a.hire_date);
     const anios = _v_calcAnios(a.hire_date);
     return `<tr>
