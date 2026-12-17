@@ -38775,6 +38775,9 @@ const _v_sb = _auth_sb;
 let _v_AGENTES = [];
 let _v_SOLICITUDES = [];
 let _v_BALANCES = {};  // { employee_id: { days_earned, days_used, days_pending } }
+// Alertas de días por vencer (solo Roxana CX00022 y Alberto CX00008).
+const _V_ALERTAS_VENC_IDS = ['CX00022', 'CX00008'];
+let _v_ALERTAS_VENC = [];
 let _v_cargando = false;
 let _v_calMes = new Date(ymd(NOW) + 'T12:00:00'); // mes actual del calendario
 
@@ -38797,6 +38800,15 @@ async function _v_cargarDatos() {
 
     // Sincronizar balances para empleados sin registro
     await _v_sincronizarBalances();
+
+    // Días de vacaciones que vencen en los próximos 3 meses.
+    _v_ALERTAS_VENC = [];
+    if (_V_ALERTAS_VENC_IDS.includes(String(ro?.id || '').toUpperCase())) {
+      const { data: alertas, error: alertasError } =
+        await _v_sb.rpc('vacation_expiring_alerts', { p_days_ahead: 90 });
+      if (alertasError) console.warn('[Impulse Vacaciones] Alertas de vencimiento:', alertasError);
+      else _v_ALERTAS_VENC = alertas || [];
+    }
     return true;
   } catch(e) { console.error('Error vacaciones:', e); return false; }
 }
@@ -39937,6 +39949,57 @@ function _v_renderReportesVacaciones() {
   `;
 }
 
+function _v_renderAlertasVencimiento() {
+  const ro = ROLES[currentRole];
+  if (!_V_ALERTAS_VENC_IDS.includes(String(ro?.id || '').toUpperCase())) return '';
+
+  const alertas = [..._v_ALERTAS_VENC]
+    .sort((a, b) => String(a.expires_on).localeCompare(String(b.expires_on)));
+
+  if (!alertas.length) {
+    return `<div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:12px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:#166534">
+      ⏰ Ninguna persona tiene días de vacaciones que venzan en los próximos 3 meses.
+    </div>`;
+  }
+
+  const totalDias = alertas.reduce((s, a) => s + (Number(a.days_expiring) || 0), 0);
+  const filas = alertas.map(a => {
+    const dias = Number(a.days_until_expiry) || 0;
+    const color = dias <= 30 ? '#DC2626' : dias <= 60 ? '#D97706' : '#64748B';
+    return `<tr>
+      <td><div class="agent-row-name">${escapeHtml(a.full_name)}</div><div class="agent-row-id">${escapeHtml(a.employee_id)}</div></td>
+      <td style="font-size:12px">${escapeHtml(a.supervisor_name || '—')}</td>
+      <td style="font-size:12px">${escapeHtml(a.block_label)} · ${fmtDate(a.granted_on)}</td>
+      <td style="text-align:center;font-family:'DM Mono',monospace;font-weight:700">${Number(a.days_expiring)}</td>
+      <td style="font-size:12px">${fmtDate(a.expires_on)}${a.extended ? '<div style="font-size:11px;color:#64748B">Ya extendido</div>' : ''}</td>
+      <td style="text-align:center;font-weight:700;color:${color}">${dias} días</td>
+      <td style="text-align:center">${a.extended ? '—' : `<button class="btn-ghost" style="font-size:12px;white-space:nowrap" data-emp="${escapeHtml(a.employee_id)}" data-on="${escapeHtml(a.granted_on)}" data-name="${escapeHtml(a.full_name)}" data-days="${Number(a.days_expiring)}" data-exp="${escapeHtml(a.expires_on)}" onclick="_v_extenderBloque(this)">Extender 6 meses</button>`}</td>
+    </tr>`;
+  }).join('');
+
+  return `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+    <div style="font-weight:800;color:#92400E;margin-bottom:4px">⏰ Vacaciones por vencer (próximos 3 meses)</div>
+    <div style="font-size:12px;color:#92400E;margin-bottom:10px">${alertas.length} bloque${alertas.length !== 1 ? 's' : ''} · ${totalDias} día${totalDias !== 1 ? 's' : ''} sin usar que vencen. Cada bloque vence 18 meses después de su aniversario.</div>
+    <div class="tbl-wrap"><div style="overflow-x:auto"><table>
+      <thead><tr><th>Persona</th><th>Supervisor</th><th>Bloque</th><th style="text-align:center">Días</th><th>Vence</th><th style="text-align:center">Faltan</th><th style="text-align:center">Acción</th></tr></thead>
+      <tbody>${filas}</tbody>
+    </table></div></div>
+  </div>`;
+}
+
+async function _v_extenderBloque(btn) {
+  const emp = btn.dataset.emp, grantedOn = btn.dataset.on;
+  const ok = confirm(`¿Extender 6 meses los ${btn.dataset.days} día(s) de ${btn.dataset.name}?\n\nHoy vencen el ${fmtDate(btn.dataset.exp)}. Solo se puede extender una vez por bloque.`);
+  if (!ok) return;
+  btn.disabled = true; btn.textContent = 'Extendiendo…';
+  const { data, error } = await _v_sb.rpc('extend_vacation_block', { p_employee_id: emp, p_granted_on: grantedOn });
+  if (error) { alert('Error: ' + error.message); btn.disabled = false; btn.textContent = 'Extender 6 meses'; return; }
+  alert(`Listo. Los días de ${btn.dataset.name} ahora vencen el ${fmtDate(data?.expires_on)}.`);
+  _v_cargando = true; _v_render();
+  await _v_cargarDatos();
+  _v_cargando = false; _v_render();
+}
+
 function _v_renderPeople() {
   const pendientes = _v_SOLICITUDES.filter(s => s.status === 'pending');
   const aprobadas  = _v_SOLICITUDES.filter(s => s.status === 'approved');
@@ -40058,6 +40121,7 @@ const miPanelVacaciones = `
 
   return `<div style="max-width:1100px;margin:0 auto">
   ${_v_renderTabsVacaciones()}
+  ${_v_renderAlertasVencimiento()}
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px">
     <div class="kpi-box"><div class="kpi-val" style="color:#D97706">${pendientes.length}</div><div class="kpi-lbl">Pendientes de aprobación</div></div>
     <div class="kpi-box"><div class="kpi-val" style="color:#16A34A">${aprobadas.length}</div><div class="kpi-lbl">Aprobadas este año</div></div>
